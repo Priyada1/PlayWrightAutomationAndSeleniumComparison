@@ -89,9 +89,10 @@ jobs:
         if: always()
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
+          # Only Surefire's results: TestNG writes the same results again under junitreports/,
+          # which made every test count twice
           files: |
             target/surefire-reports/TEST-*.xml
-            target/surefire-reports/junitreports/TEST-*.xml
           check_name: Test Results
           comment_mode: always
           report_individual_runs: true
