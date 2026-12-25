@@ -96,3 +96,40 @@ The workflow file runs only on GitHub. Other hosts, such as GitLab or Bitbucket,
 | Report on GitHub Pages | Yes | Allure Jenkins plugin |
 | `mvn` commands, `HEADLESS=true`, Playwright browser install | No | The same commands |
 | `GITHUB_TOKEN` and `permissions` | Yes | Jenkins credentials |
+
+## Java vs TypeScript Playwright projects
+
+Maven is needed because this is a Java project. In a TypeScript + Playwright project, Node.js and npm do Maven's job instead.
+
+| Job | Java + Playwright (this repo) | TypeScript + Playwright |
+| --- | --- | --- |
+| Language runtime | Java 17 (`actions/setup-java`) | Node.js (`actions/setup-node`) |
+| Build tool | Maven | npm |
+| List of libraries | `pom.xml` | `package.json` and `package-lock.json` |
+| Download libraries | Maven does it when running | `npm ci` |
+| Install the browser | `mvn exec:java … CLI install --with-deps chromium` | `npx playwright install --with-deps chromium` |
+| Test runner | TestNG | Playwright Test, built in |
+| Test settings | `testng.xml` | `playwright.config.ts` |
+| Run tests | `mvn clean test` | `npx playwright test` |
+| Report | Allure, which needs `mvn allure:report` | Playwright's built-in HTML report (Allure is optional) |
+
+The TypeScript version of the GitHub Actions steps:
+
+```yaml
+- uses: actions/checkout@v4
+- uses: actions/setup-node@v4
+  with:
+    node-version: 20
+- run: npm ci
+- run: npx playwright install --with-deps chromium
+- run: npx playwright test
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: playwright-report
+    path: playwright-report/
+```
+
+What stays the same:
+- **The machine:** the same fresh Ubuntu machine, checkout step, browser install, test run, report upload, and deletion at the end.
+- **The Playwright engine:** Playwright for Java runs the same Node.js-based engine in the background, and the Maven library includes it, so Node.js doesn't need to be installed separately.
