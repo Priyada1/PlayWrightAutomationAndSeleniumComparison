@@ -14,6 +14,19 @@
 
 Allure report: https://priyada1.github.io/PlayWrightAutomationAndSeleniumComparison/allure-report/
 
+## What GitHub does on each run
+
+GitHub starts a fresh Ubuntu machine for each run, which gets the code, Java 17 and Chromium, runs the tests, saves the reports, and is then deleted.
+
+1. **Start a machine.** GitHub switches on a ready-made virtual machine with Ubuntu already set up; nothing is installed to create it. `runs-on: ubuntu-latest` picks the kind.
+2. **Copy the code.** `actions/checkout` copies the repo onto the machine.
+3. **Set up Java 17.** `actions/setup-java` sets up JDK 17, then Maven downloads the libraries in `pom.xml`: Playwright, TestNG, Allure and the rest.
+4. **Install Chromium.** Playwright's own tool installs Chromium and the Linux libraries it needs to run headless.
+5. **Run the tests and make the reports.** `mvn clean test` runs the test cases, `mvn allure:report` builds the report, and the results are uploaded to the run.
+6. **Delete the machine.** Nothing stays on it; only the uploaded reports and results are kept on GitHub.
+
+On a merge into `main`, the **Publish Allure Report** job runs on a second, separate machine. It downloads the results from the first machine, builds the report and publishes it to the website.
+
 ## How it works
 
 ```mermaid
