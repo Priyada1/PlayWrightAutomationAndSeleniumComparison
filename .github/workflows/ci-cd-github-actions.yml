@@ -75,7 +75,16 @@ jobs:
           name: test-results
           path: target/surefire-reports/
           retention-days: 30
-      
+
+      - name: Upload Failure Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-screenshots
+          path: target/screenshots/
+          retention-days: 30
+          if-no-files-found: ignore  # Only exists when a test failed
+
       - name: Publish Test Results
         if: always()
         uses: EnricoMi/publish-unit-test-result-action@v2
