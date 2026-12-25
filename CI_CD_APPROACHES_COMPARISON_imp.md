@@ -71,6 +71,133 @@ Jenkins UI Configuration:
 
 ---
 
+## 🛠️ Jenkins Freestyle UI Setup: Java Project vs Playwright Project
+
+Step-by-step setup on a local Mac (Apple chip) Jenkins, for:
+- **Java project**: Selenium + TestNG + Maven (`pom.xml`, `testng.xml`)
+- **Playwright project**: Playwright + TypeScript + npm (`package.json`, `playwright.config.ts`), e.g. `Playwright-typescripts-prep-2026`
+
+### **Step 1: Install Jenkins (one time)**
+```bash
+# Install Homebrew if `brew` is "command not found"
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# Install and start Jenkins LTS (also installs the Java it needs)
+brew install jenkins-lts
+brew services start jenkins-lts
+
+# Unlock password for http://localhost:8080
+cat ~/.jenkins/secrets/initialAdminPassword
+```
+Then: **Install suggested plugins** → **create your own admin user** (easier than the random `admin` password) → keep URL `http://localhost:8080/`.
+
+### **Step 2: Install the build tool for your project**
+
+| | Java project | Playwright project |
+|---|---|---|
+| Tool needed | Maven | Node.js + npm |
+| Install | `brew install maven` | `brew install node` (or nodejs.org installer) |
+| Check location | `which mvn` → usually `/opt/homebrew/bin/mvn` | `which node npm` → e.g. `/usr/local/bin/node` |
+
+⚠️ **Important:** Jenkins runs as a background service with a short PATH (`/usr/bin:/bin:/usr/sbin:/sbin`). It does **not** read `~/.zshrc`, so `mvn` / `npm` give **"command not found"** unless you add their folder to PATH in the build step (Step 4).
+
+### **Step 3: Create the job**
+1. Jenkins Dashboard → **New Item**
+2. Name it (e.g. `Test-Jenkins-UI`) → select **Freestyle project** → **OK**
+3. **Source Code Management** → **Git**
+   - Repository URL: `https://github.com/<user>/<repo>` (public repo = no credentials)
+   - Branch Specifier: `*/main` (must match the repo's default branch)
+4. **Triggers** (optional) → **Poll SCM**: `H/5 * * * *` = check GitHub every 5 minutes, build only when there's a new commit
+
+### **Step 4: Build step (Execute shell)**
+
+**Java project (Maven + TestNG):**
+```bash
+export PATH=/opt/homebrew/bin:$PATH
+mvn clean test
+```
+- `testng.xml` **is required** here: Surefire runs it via `<suiteXmlFile>` in `pom.xml`
+- Alternative: **Invoke top-level Maven targets** → Goals: `clean test` (after adding Maven in Manage Jenkins → Tools)
+
+**Playwright project (TypeScript + npm):**
+```bash
+export PATH=/usr/local/bin:/opt/homebrew/bin:$PATH
+export CI=true
+npm ci
+npx playwright install chromium
+PLAYWRIGHT_JUNIT_OUTPUT_NAME=results.xml npx playwright test --reporter=line,junit,html
+```
+- `testng.xml` / `pom.xml` are **NOT needed**: `playwright.config.ts` does that job
+- `CI=true` turns on CI settings in `playwright.config.ts` (retries, no slowMo, `forbidOnly`)
+- `npm ci` installs exactly what's in `package-lock.json` → always push **both** `package.json` and `package-lock.json`
+- The `junit` reporter creates `results.xml` so Jenkins can show test results
+
+### **Step 5: Post-build Actions**
+
+| Action | Java project | Playwright project |
+|---|---|---|
+| **Publish JUnit test result report** → Test report XMLs | `target/surefire-reports/*.xml` | `results.xml` |
+| **Archive the artifacts** → Files to archive | `target/surefire-reports/**` | `playwright-report/**` |
+
+⚠️ Never leave **Test report XMLs** empty: Jenkins then tries to parse every file (e.g. `GIT_NOTES.md`) and fails with *"Content is not allowed in prolog"*.
+
+### **Step 6: Run it**
+- **Save** does not start a build → click **Build Now**
+- Check: Build #N → **Console Output** (logs), **Test Result** (from JUnit XML), **Build Artifacts** (reports)
+
+### **Step 7 (optional): Allure report in Jenkins**
+
+**Jenkins side (same for both projects):**
+1. Manage Jenkins → Plugins → install **Allure Jenkins Plugin**
+2. Manage Jenkins → Tools → **Add Allure Commandline** → name `allure` → ✅ Install automatically → Save
+3. Job → Post-build Actions → **Allure Report** → Path (see table)
+
+**Project side:**
+
+| | Java project | Playwright project |
+|---|---|---|
+| Dependency file | `pom.xml` | `package.json` (no `pom.xml`) |
+| Add Allure | `allure-testng` dependency + AspectJ agent in Surefire `argLine` | `npm install -D allure-playwright` → commit + push `package.json` and `package-lock.json` |
+| Build command change | None | Add reporter: `--reporter=line,junit,html,allure-playwright` |
+| Allure Report path in Jenkins | `target/allure-results` | `allure-results` |
+
+Result: an **Allure Report** link on each build page and a trend chart on the job page.
+
+### **Reports generated (Playwright project)**
+
+| Reporter | Output | Where in Jenkins |
+|---|---|---|
+| `line` | Live pass/fail lines | Console Output |
+| `junit` | `results.xml` | Test Result page + trend chart |
+| `html` | `playwright-report/index.html` | Build Artifacts (may look blank inside Jenkins due to CSP → download and open locally, or use `npx playwright show-report`) |
+| `allure-playwright` | `allure-results/` | Allure Report link |
+
+### **Common errors and fixes**
+
+| Error in Console Output | Cause | Fix |
+|---|---|---|
+| `zsh: command not found: brew` | Homebrew not installed | Install Homebrew (Step 1) |
+| `mvn: command not found` | Maven not on Jenkins PATH, or Maven command on a Playwright repo | Add `export PATH=/opt/homebrew/bin:$PATH`; use npm commands for Playwright |
+| `npm: command not found` | Node not on Jenkins PATH | Run `which npm`, add that folder: `export PATH=/usr/local/bin:$PATH` |
+| `Content is not allowed in prolog` | JUnit "Test report XMLs" is empty | Set it to `results.xml` / `target/surefire-reports/*.xml` |
+| `No test report files were found` | Tests never ran (an earlier step failed) | Fix the first error in the log; this one goes away |
+| `npm ci` lock file out of sync | `package-lock.json` not pushed | Commit and push `package-lock.json` |
+
+### **Quick comparison: Java vs Playwright Jenkins setup**
+
+| | Java (Selenium + TestNG) | Playwright (TypeScript) |
+|---|---|---|
+| Project config | `pom.xml` + `testng.xml` | `package.json` + `playwright.config.ts` |
+| Build command | `mvn clean test` | `npm ci` → `npx playwright install` → `npx playwright test` |
+| Browser drivers | Selenium Manager (automatic) | `npx playwright install chromium` |
+| JUnit XML | `target/surefire-reports/*.xml` | `results.xml` (via `junit` reporter) |
+| Allure results | `target/allure-results` | `allure-results` |
+| PATH to add (Mac) | `/opt/homebrew/bin` | `/usr/local/bin` (or wherever `which npm` points) |
+
+---
+
 ## 2️⃣ Jenkins Pipeline from SCM (Jenkinsfile)
 
 ### **What is it?**
@@ -443,5 +570,5 @@ Both are modern, code-based approaches! 🎉
 
 ---
 
-**Last Updated:** Based on your current project setup
+**Last Updated:** 25 Dec 2026 (added Jenkins Freestyle UI setup for Java and Playwright projects)
 
