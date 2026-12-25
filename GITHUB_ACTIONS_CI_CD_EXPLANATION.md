@@ -14,6 +14,41 @@
 
 Allure report: https://priyada1.github.io/PlayWrightAutomationAndSeleniumComparison/allure-report/
 
+## What GitHub does on each run
+
+GitHub starts a fresh Ubuntu machine for each run, which gets the code, Java 17 and Chromium, runs the tests, saves the reports, and is then deleted.
+
+1. **Start a machine.** GitHub switches on a ready-made virtual machine with Ubuntu already set up; nothing is installed to create it. `runs-on: ubuntu-latest` picks the kind.
+2. **Copy the code.** `actions/checkout` copies the repo onto the machine.
+3. **Set up Java 17.** `actions/setup-java` sets up JDK 17, then Maven downloads the libraries in `pom.xml`: Playwright, TestNG, Allure and the rest.
+4. **Install Chromium.** Playwright's own tool installs Chromium and the Linux libraries it needs to run headless.
+5. **Run the tests and make the reports.** `mvn clean test` runs the test cases, `mvn allure:report` builds the report, and the results are uploaded to the run.
+6. **Delete the machine.** Nothing stays on it; only the uploaded reports and results are kept on GitHub.
+
+On a merge into `main`, the **Publish Allure Report** job runs on a second, separate machine. It downloads the results from the first machine, builds the report and publishes it to the website.
+
+## CI vs CD: what this repo does
+
+This workflow is **CI (Continuous Integration)**. Every push or pull request is checked out, built and tested automatically, and the reports are generated.
+
+The only part that resembles CD is publishing the Allure report to GitHub Pages after a merge into `main`. That deploys **test reports**, not an application, so it is not usually called CD.
+
+| Stage | What it means | In this repo |
+| --- | --- | --- |
+| **CI**: Continuous Integration | Every change is built and tested automatically | Yes: build, Playwright tests, reports |
+| **CD**: Continuous Delivery | The tested app is packaged and deployed to staging; going live takes one manual approval | No |
+| **CD**: Continuous Deployment | The tested app goes live in production automatically | No |
+
+This repo is a test automation project, so it has no application to deploy, and CI is the right fit. In a real company, these Playwright tests usually run as one stage inside the application's pipeline:
+
+```mermaid
+flowchart LR
+    A[Build the app] --> B[Deploy to staging]
+    B --> C[Run Playwright tests against staging]
+    C -->|Pass| D[Release to production]
+    C -->|Fail| E[Stop and report]
+```
+
 ## How it works
 
 ```mermaid
@@ -83,3 +118,40 @@ The workflow file runs only on GitHub. Other hosts, such as GitLab or Bitbucket,
 | Report on GitHub Pages | Yes | Allure Jenkins plugin |
 | `mvn` commands, `HEADLESS=true`, Playwright browser install | No | The same commands |
 | `GITHUB_TOKEN` and `permissions` | Yes | Jenkins credentials |
+
+## Java vs TypeScript Playwright projects
+
+Maven is needed because this is a Java project. In a TypeScript + Playwright project, Node.js and npm do Maven's job instead.
+
+| Job | Java + Playwright (this repo) | TypeScript + Playwright |
+| --- | --- | --- |
+| Language runtime | Java 17 (`actions/setup-java`) | Node.js (`actions/setup-node`) |
+| Build tool | Maven | npm |
+| List of libraries | `pom.xml` | `package.json` and `package-lock.json` |
+| Download libraries | Maven does it when running | `npm ci` |
+| Install the browser | `mvn exec:java … CLI install --with-deps chromium` | `npx playwright install --with-deps chromium` |
+| Test runner | TestNG | Playwright Test, built in |
+| Test settings | `testng.xml` | `playwright.config.ts` |
+| Run tests | `mvn clean test` | `npx playwright test` |
+| Report | Allure, which needs `mvn allure:report` | Playwright's built-in HTML report (Allure is optional) |
+
+The TypeScript version of the GitHub Actions steps:
+
+```yaml
+- uses: actions/checkout@v4
+- uses: actions/setup-node@v4
+  with:
+    node-version: 20
+- run: npm ci
+- run: npx playwright install --with-deps chromium
+- run: npx playwright test
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: playwright-report
+    path: playwright-report/
+```
+
+What stays the same:
+- **The machine:** the same fresh Ubuntu machine, checkout step, browser install, test run, report upload, and deletion at the end.
+- **The Playwright engine:** Playwright for Java runs the same Node.js-based engine in the background, and the Maven library includes it, so Node.js doesn't need to be installed separately.
