@@ -1,0 +1,1 @@
+[{"uid":"1f2446c7f0b51b39","name":"testGoogleTitle","time":{"start":1798215303952,"stop":1798215304321,"duration":369},"status":"passed","severity":"critical"},{"uid":"e7d2078c34b005fa","name":"testAddMobileToCart","time":{"start":1798215304804,"stop":1798215304807,"duration":3},"status":"skipped","severity":"blocker"}]
