@@ -138,3 +138,13 @@ jobs:
           publish_dir: ./target/site/allure-maven-plugin
           destination_dir: allure-report
 
+      - name: Show report link in the run summary
+        run: |
+          URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/allure-report/"
+          echo "## Allure report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Open the Allure report]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "GitHub Pages can take 1-2 minutes to show this run's results." >> "$GITHUB_STEP_SUMMARY"
+          echo "Allure report: $URL"
+
