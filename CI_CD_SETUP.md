@@ -1,6 +1,6 @@
 # CI/CD Setup Guide
 
-This project uses **GitHub Actions** for Continuous Integration and Continuous Deployment.
+This project uses **GitHub Actions** for Continuous Integration (CI): every push or pull request is built, tested and reported on automatically. See [CI vs CD](#-ci-vs-cd-what-this-repo-covers) for why there is no CD part.
 
 ## 📋 Workflows
 
@@ -165,6 +165,71 @@ Playwright Java will download browsers automatically on first test run.
 1. Check if `gh-pages` branch exists
 2. Verify GitHub Pages is enabled in Settings
 3. Check workflow logs for deployment errors
+
+## 🔄 CI vs CD: what this repo covers
+
+### Why this repo is CI
+
+CI (Continuous Integration) means every code change is checked automatically. This repo's workflow does exactly that on every push or pull request:
+
+1. Checks out the code
+2. Sets up Java 17 and builds the project with Maven
+3. Installs Chromium
+4. Runs the Playwright + TestNG tests
+5. Generates the Allure and Extent reports and posts the results on the pull request
+
+Publishing the Allure report to GitHub Pages after a merge into `main` is an automatic deployment, but it deploys **test reports**, not an application. So the workflow is still CI.
+
+### What the CD part is
+
+CD takes an application that has passed CI and releases it to users:
+
+| Stage | What happens | In this repo |
+| --- | --- | --- |
+| **CI**: Continuous Integration | Build and test every change automatically | ✅ Yes |
+| **CD**: Continuous Delivery | Package the app and deploy it to staging; production needs one manual approval | ❌ No |
+| **CD**: Continuous Deployment | Deploy the app to production automatically when every check passes | ❌ No |
+
+This repo is a test automation project with no application of its own, so there is nothing to deliver or deploy.
+
+### Who does which part
+
+| Part | Usually owned by | Work involved |
+| --- | --- | --- |
+| Application code, build and unit tests | Developers | Write the feature, unit tests, and the build |
+| Automation tests (this repo) | QA / automation engineers (SDET) | Write UI and API tests, run them in CI, report results, and flag failures |
+| CD pipeline: packaging, servers, staging, production release, rollback | Developers and DevOps / platform engineers | Docker images, cloud setup, deployment scripts, environment secrets, monitoring |
+
+A QA automation engineer does not usually build or run the CD part. Their job is the **test stage** inside the pipeline: making sure the tests run reliably and that a failure stops a bad release. That makes them the pipeline's **quality gate**.
+
+### The full flow in a company
+
+```mermaid
+flowchart TD
+    A[Developer pushes code or opens a PR] --> B[CI: build the app]
+    B --> C[CI: unit tests]
+    C -->|Fail| X[Stop and notify the developer]
+    C -->|Pass| D[CD: package the app, e.g. a Docker image]
+    D --> E[CD: deploy to staging]
+    E --> F[QA stage: Playwright UI and API tests run against staging]
+    F -->|Fail| Y[Stop the release; QA and developers check the reports]
+    F -->|Pass| G{Delivery or deployment?}
+    G -->|Continuous Delivery| H[Manual approval, then release to production]
+    G -->|Continuous Deployment| I[Release to production automatically]
+    H --> J[Monitor production; roll back if needed]
+    I --> J
+```
+
+| Step | Who sets it up | What happens |
+| --- | --- | --- |
+| 1. Push or PR | Developer | The pipeline starts automatically |
+| 2. Build and unit tests (CI) | Developer | Compiles the app and runs fast code-level tests |
+| 3. Package and deploy to staging (CD) | Developer / DevOps | Builds the app image and puts it on a test server |
+| 4. Automation tests on staging | **QA automation engineer** | Tests like the ones in this repo run against the real app on staging |
+| 5. Release to production (CD) | Developer / DevOps | Done automatically or after an approval, but only if step 4 passes |
+| 6. Monitor and roll back | DevOps / developers | Watch production and undo a bad release |
+
+In this repo, only step 4 is built: the tests run against public websites (Google, Amazon) instead of a company's staging server.
 
 ## 📚 Additional Resources
 
