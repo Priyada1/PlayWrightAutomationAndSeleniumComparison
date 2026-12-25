@@ -1,0 +1,85 @@
+# GitHub Actions CI/CD workflow
+
+## What the workflow does
+
+`.github/workflows/ci-cd-github-actions.yml` runs the project's Playwright Java tests on a GitHub server, builds an Allure report and publishes it as a website. It covers the two TestNG tests in `PlayWrightTest.java`: the Google title check and the Amazon add-to-cart flow.
+
+| Event | Tests run | Report published |
+| --- | --- | --- |
+| Push to `main` (including merging a PR) | Yes | Yes, to GitHub Pages |
+| Push to `develop` | Yes | No |
+| Pull request into `main` or `develop` | Yes, plus a results comment on the pull request | No |
+| **Run workflow** button on the Actions tab | Yes | Only when run on `main` |
+| Push to any other branch | No | No |
+
+Allure report: https://priyada1.github.io/PlayWrightAutomationAndSeleniumComparison/allure-report/
+
+## How it works
+
+```mermaid
+flowchart TD
+    T["Trigger<br/>Push to main or develop<br/>Pull request, or manual run"] --> J1["Job 1: test (runs every time)<br/>1. Check out the code and set up Java 17<br/>2. Install Chromium with the Playwright Java CLI<br/>3. mvn clean test, headless<br/>4. mvn allure:report<br/>5. Upload Allure and TestNG results, kept 30 days<br/>6. Post results on the commit and pull request"]
+    J1 --> D{"Push to main?"}
+    D -- no --> E["Run ends<br/>Results stay on the commit and the pull request"]
+    D -- yes --> J2["Job 2: publish-report<br/>Download Allure results from Job 1<br/>Rebuild the report<br/>Push it to the gh-pages branch<br/>Runs even when tests fail"]
+    J2 --> P["GitHub Pages site<br/>.../allure-report/"]
+```
+
+Job 1 runs on every trigger. Job 2 starts after Job 1 finishes, only for a push to `main`, and still runs when tests fail; a cancelled run publishes nothing.
+
+## Step by step on a pull request
+
+```mermaid
+flowchart TD
+    S1["1. PR opened or updated<br/>pull_request trigger, base branch main or develop"] --> S2["2. Fresh Ubuntu machine<br/>GitHub starts a ready-made Ubuntu 26.04 runner"]
+    S2 --> S3["3. Check out code<br/>actions/checkout copies the repo onto the machine"]
+    S3 --> S4["4. Set up Java 17<br/>setup-java: JDK 17 and the cached Maven files"]
+    S4 --> S5["5. Install Playwright browser<br/>Playwright Java CLI: Chromium + Linux libraries"]
+    S5 --> S6["6. Run tests: mvn clean test<br/>Headless; TestNG runs testng.xml"]
+    S6 --> S7["7. Generate Allure report<br/>mvn allure:report, runs even if tests fail"]
+    S7 --> S8["8. Upload artifacts<br/>Allure files, TestNG results, screenshots, 30 days"]
+    S8 --> S9["9. Publish test results<br/>Pass/fail check and a comment on the PR"]
+    S9 --> S10["10. Clean up<br/>Machine deleted; publish-report skipped on PRs"]
+
+    S6 -.-> A
+    subgraph INSIDE["Inside step 6, for each test (Allure and Extent listeners record results)"]
+        A["@BeforeMethod setUp<br/>Playwright.create(), launch headless Chromium, open a new page"] --> B["@Test method<br/>Google: open page, check the title<br/>Amazon: skipped on GitHub Actions"]
+        B --> C["@AfterMethod tearDown<br/>Screenshot if the test failed<br/>Close Playwright"]
+        C -- next test --> A
+    end
+```
+
+Ubuntu is not installed during the run: GitHub starts a ready-made Ubuntu machine, and step 5 adds Chromium to it. Steps 7 to 9 run even when a test fails, so the reports and screenshots are always saved.
+
+## Pros
+
+- **No server to look after.** GitHub provides the machine for each run, unlike the Jenkins setup, which needs a Mac with Jenkins, Java, Maven and Node installed.
+- **Runs on its own.** Every push and pull request to `main` or `develop` is tested without anyone starting a job.
+- **Clean machine every run.** Each run starts on a fresh Ubuntu machine, so leftovers from earlier runs can't affect the results.
+- **Results where the code is.** Pass/fail shows on each commit and as a pull request comment, and the Allure report is published to GitHub Pages.
+- **Setup lives in the repo.** The workflow is a file in Git, so changes to it are reviewed and tracked like code.
+- **Free for public repos.** GitHub doesn't charge for standard runners on public repositories.
+
+## Cons
+
+- **Tied to GitHub.** The file only works on GitHub (see below). Moving the repo to another host means rewriting it.
+- **Limits for private repos.** Private repositories get a monthly allowance of free minutes; runs beyond it are paid.
+- **Tests can be flaky.** The tests use the live Google and Amazon sites. Requests from cloud servers are more likely to get CAPTCHAs or blocks, which is why the Amazon test is skipped on GitHub Actions.
+- **Harder to debug.** Tests run headless on a remote machine, so failures have to be understood from logs, reports and failure screenshots instead of watching the browser.
+- **Downloads every run.** Chromium and its Linux libraries are installed on each run; only Maven files are cached.
+- **Extra token permission.** Pushing changes to the workflow file needs a token with `workflow` permission.
+- **Third-party actions.** Two steps use community actions (`EnricoMi/publish-unit-test-result-action` and `peaceiris/actions-gh-pages`), so they depend on outside maintainers.
+- **No report history.** Each publish replaces the previous Allure report, so trends across runs aren't kept.
+
+## Works on GitHub only
+
+The workflow file runs only on GitHub. Other hosts, such as GitLab or Bitbucket, ignore the `.github/workflows` folder, and Jenkins reads the `Jenkinsfile` instead. The Maven commands inside it are not GitHub-specific: the `Jenkinsfile` runs the same `mvn clean test` and `mvn allure:report`.
+
+| Part of the workflow | GitHub-only? | Elsewhere it becomes |
+| --- | --- | --- |
+| Triggers (`on: push`, `pull_request`) | Yes | Jenkins webhooks or Poll SCM |
+| `uses:` steps (`actions/checkout`, `actions/setup-java`, `actions/upload-artifact`) | Yes, GitHub's own actions | `checkout scm`, tools installed on the Jenkins machine, `archiveArtifacts` |
+| Pull request results comment | Yes | Jenkins test results page |
+| Report on GitHub Pages | Yes | Allure Jenkins plugin |
+| `mvn` commands, `HEADLESS=true`, Playwright browser install | No | The same commands |
+| `GITHUB_TOKEN` and `permissions` | Yes | Jenkins credentials |
