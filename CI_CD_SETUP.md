@@ -4,7 +4,7 @@ This project uses **GitHub Actions** for Continuous Integration and Continuous D
 
 ## 📋 Workflows
 
-### 1. **CI/CD Pipeline** (`.github/workflows/ci-cd.yml`)
+### 1. **CI/CD Pipeline** (`.github/workflows/ci-cd-github-actions.yml`)
 
 **Triggers:**
 - Push to `main` or `develop` branches
@@ -82,7 +82,7 @@ The CI/CD pipeline uses these environment variables:
 ### Customization
 
 You can customize the workflows by editing:
-- `.github/workflows/ci-cd.yml` - Main CI/CD pipeline
+- `.github/workflows/ci-cd-github-actions.yml` - Main CI/CD pipeline
 - `.github/workflows/nightly-tests.yml` - Nightly test schedule
 
 ### Common Customizations

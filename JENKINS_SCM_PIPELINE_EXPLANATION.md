@@ -486,7 +486,7 @@ Code Change → Git Push → Jenkins Detects → Reads Jenkinsfile → Executes 
 
 - **`Jenkinsfile`** - Main pipeline definition
 - **`JENKINS_SETUP.md`** - Setup instructions
-- **`.github/workflows/ci-cd.yml`** - GitHub Actions (alternative CI/CD)
+- **`.github/workflows/ci-cd-github-actions.yml`** - GitHub Actions (alternative CI/CD)
 
 ---
 
