@@ -27,6 +27,28 @@ GitHub starts a fresh Ubuntu machine for each run, which gets the code, Java 17 
 
 On a merge into `main`, the **Publish Allure Report** job runs on a second, separate machine. It downloads the results from the first machine, builds the report and publishes it to the website.
 
+## CI vs CD: what this repo does
+
+This workflow is **CI (Continuous Integration)**. Every push or pull request is checked out, built and tested automatically, and the reports are generated.
+
+The only part that resembles CD is publishing the Allure report to GitHub Pages after a merge into `main`. That deploys **test reports**, not an application, so it is not usually called CD.
+
+| Stage | What it means | In this repo |
+| --- | --- | --- |
+| **CI**: Continuous Integration | Every change is built and tested automatically | Yes: build, Playwright tests, reports |
+| **CD**: Continuous Delivery | The tested app is packaged and deployed to staging; going live takes one manual approval | No |
+| **CD**: Continuous Deployment | The tested app goes live in production automatically | No |
+
+This repo is a test automation project, so it has no application to deploy, and CI is the right fit. In a real company, these Playwright tests usually run as one stage inside the application's pipeline:
+
+```mermaid
+flowchart LR
+    A[Build the app] --> B[Deploy to staging]
+    B --> C[Run Playwright tests against staging]
+    C -->|Pass| D[Release to production]
+    C -->|Fail| E[Stop and report]
+```
+
 ## How it works
 
 ```mermaid
