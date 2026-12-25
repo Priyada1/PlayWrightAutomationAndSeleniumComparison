@@ -320,6 +320,62 @@ pipeline {
 
 What QA needs to know about the CD tools: which **staging URL** to test, how the test stage **blocks** a release, and how to read New Relic or logs when a test fails because of the environment rather than the code.
 
+## 🐙 Argo CD and how images reach pods
+
+Docker does not deploy anything to pods. Docker **builds** the image and **pushes** it to a registry. Kubernetes **pulls** the image and runs it in pods. **Argo CD** decides *which* image version Kubernetes runs, by reading it from Git.
+
+### Who does what
+
+| Piece | What it does | Who manages it |
+| --- | --- | --- |
+| **Docker** | Builds the app image (`docker build`) and pushes it to a registry | Developers write the `Dockerfile`; the CI pipeline runs the build |
+| **Registry** (AWS ECR, Docker Hub) | Stores image versions, e.g. `shop-app:1.4.2` | DevOps |
+| **GitOps repo** | Kubernetes YAML files (often Helm charts), e.g. "run `shop-app:1.4.2` with 3 copies" | DevOps writes them; CI or a developer updates the image tag |
+| **Argo CD** | Runs **inside** the Kubernetes cluster, watches the GitOps repo, and makes the cluster match it | DevOps / platform team installs and maintains it |
+| **Kubernetes** (on AWS: EKS) | Creates pods, places them on servers (nodes), restarts them if they crash | Platform team |
+| **Pods** | Where the app runs, as containers started from the image | Kubernetes creates and manages them automatically; nobody starts pods by hand |
+
+### Full flow: from code to a running pod
+
+```mermaid
+flowchart TD
+    A[Developer merges code] --> B[CI: Jenkins or GitHub Actions builds and tests the app]
+    B --> C[docker build: image shop-app:1.4.2]
+    C --> D[docker push: image stored in AWS ECR]
+    D --> E[CI updates the image tag in the GitOps repo: 1.4.1 to 1.4.2]
+    E --> F[Argo CD sees Git changed: status OutOfSync]
+    F --> G[Argo CD syncs: sends the new Deployment YAML to Kubernetes]
+    G --> H[Kubernetes creates new pods: rolling update]
+    H --> I[Scheduler picks a node for each pod]
+    I --> J[kubelet on the node tells containerd to pull shop-app:1.4.2 from ECR and start it]
+    J --> K[Health checks pass: old 1.4.1 pods removed. Argo CD shows Synced and Healthy]
+    K --> L[New Relic monitors the new version]
+    L -->|Problem| M[git revert the tag, or roll back in Argo CD: old version synced back]
+```
+
+1. **CI builds the image.** After the tests pass, `docker build` creates `shop-app:1.4.2` and `docker push` stores it in ECR.
+2. **CI updates Git.** The image tag in the GitOps repo changes from `1.4.1` to `1.4.2`. This commit is the "deploy" request.
+3. **Argo CD syncs.** It notices that Git and the cluster differ (OutOfSync) and applies the new Deployment YAML to Kubernetes.
+4. **Kubernetes rolls out the pods.** The Deployment creates new pods. The scheduler places each one on a node, and the **kubelet** on that node has the container runtime (**containerd**) pull the image from ECR and start it.
+5. **Old pods are removed.** Once the new pods pass their health checks, the `1.4.1` pods are stopped, with no downtime. Argo CD shows **Synced** and **Healthy**.
+6. **Monitor and roll back.** New Relic watches the new version. If it misbehaves, reverting the tag in Git (or one click in Argo CD) brings back the old version.
+
+### Jenkins deploying vs Argo CD
+
+| | Jenkins with `kubectl` (push model) | Argo CD (pull model, "GitOps") |
+| --- | --- | --- |
+| Who changes the cluster | Jenkins logs in and pushes changes | Argo CD, from inside the cluster, pulls from Git |
+| Source of truth | Whatever Jenkins last ran | The Git repo |
+| Manual changes in the cluster | Go unnoticed | Flagged as OutOfSync and can be undone automatically |
+| Rollback | Re-run an old pipeline build | `git revert`, or one click in Argo CD |
+| Common setup | Jenkins does both CI and CD | Jenkins or GitHub Actions does **CI**; Argo CD does **CD** |
+
+### Where QA fits
+
+- Argo CD can run a **PostSync hook**: a Kubernetes job that starts after a deployment finishes. Teams often use it for smoke tests, such as a Playwright suite, against the newly deployed version.
+- Otherwise, the pipeline waits until Argo CD reports **Synced and Healthy**, then runs the Playwright tests against staging. The production tag is updated only after they pass.
+- QA reads Argo CD's status (which version is deployed, whether it is Healthy) but does not manage Argo CD.
+
 ## 📚 Additional Resources
 
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
