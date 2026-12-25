@@ -231,6 +231,95 @@ flowchart TD
 
 In this repo, only step 4 is built: the tests run against public websites (Google, Amazon) instead of a company's staging server.
 
+## 🧰 Tools in the CD part
+
+Each tool does one job in the pipeline. Jenkins (or GitHub Actions) runs the steps in order, and the other tools are what those steps call.
+
+| Tool | What it is | Its job in CD | CI or CD? |
+| --- | --- | --- | --- |
+| **Jenkins** / GitHub Actions | Pipeline runner (orchestrator) | Runs every stage in order: build, test, package, deploy, and stops when a stage fails | Both |
+| **Docker** | Packages an app with everything it needs into an *image* | Builds the app image once, so the same image runs on staging and production | CD (packaging) |
+| **Docker registry** (Docker Hub, AWS ECR) | Storage for images | Keeps each version of the image, tagged by build number | CD |
+| **Kubernetes** (K8s; on AWS, EKS) | Runs and manages many containers | Starts the new version, rolls it out gradually, restarts crashed containers, scales up under load, rolls back | CD (deployment) |
+| **AWS** (or Azure, GCP) | Cloud: servers, network, databases | Provides the machines that staging and production run on | CD (infrastructure) |
+| **New Relic** (or Datadog, Grafana) | Monitoring / observability | Watches production after release: errors, response time, CPU; raises alerts that can trigger a rollback | After CD (monitoring) |
+
+New Relic is part of the delivery cycle, but it deploys nothing. It is the **feedback** step after a release: it shows whether the new version is healthy in production.
+
+### How they work together
+
+```mermaid
+flowchart TD
+    A[Developer merges code into main] --> B[Jenkins pipeline starts]
+    B --> C[Build and unit tests]
+    C --> D[Docker: build the app image]
+    D --> E[Push the image to a registry such as AWS ECR]
+    E --> F[Kubernetes on AWS: deploy the image to staging]
+    F --> G[QA: Playwright tests run against staging]
+    G -->|Fail| X[Pipeline stops; nothing goes to production]
+    G -->|Pass| H[Approval, or automatic]
+    H --> I[Kubernetes on AWS: rolling update to production]
+    I --> J[New Relic: monitor errors and response time]
+    J -->|Problems| K[Alert; Kubernetes rolls back to the previous image]
+    J -->|Healthy| L[Release done]
+```
+
+### What a Jenkins CD pipeline looks like
+
+A simplified `Jenkinsfile`. The `Playwright tests` stage is the part a QA automation engineer owns; DevOps and developers own the rest.
+
+```groovy
+pipeline {
+    agent any
+    environment {
+        IMAGE = "123456789.dkr.ecr.us-east-1.amazonaws.com/shop-app:${BUILD_NUMBER}"
+    }
+    stages {
+        stage('Build and unit tests') {               // CI - developers
+            steps { sh 'mvn clean package' }
+        }
+        stage('Docker image') {                       // CD - DevOps
+            steps {
+                sh "docker build -t ${IMAGE} ."
+                sh "docker push ${IMAGE}"             // to AWS ECR
+            }
+        }
+        stage('Deploy to staging') {                  // CD - DevOps
+            steps { sh "kubectl -n staging set image deployment/shop-app app=${IMAGE}" }
+        }
+        stage('Playwright tests') {                   // QA automation engineer
+            steps { sh 'mvn test -DbaseUrl=https://staging.shop.example.com' }
+            post { always { allure results: [[path: 'target/allure-results']] } }
+        }
+        stage('Approve release') {                    // Continuous Delivery only
+            steps { input message: 'Deploy to production?' }
+        }
+        stage('Deploy to production') {              // CD - DevOps
+            steps {
+                sh "kubectl -n production set image deployment/shop-app app=${IMAGE}"
+                sh 'kubectl -n production rollout status deployment/shop-app'
+            }
+        }
+    }
+    post {
+        failure { echo 'Pipeline failed: notify the team (Slack, email)' }
+    }
+}
+```
+
+- Remove the `Approve release` stage and this becomes **Continuous Deployment**.
+- New Relic is not a stage here. Its agent runs inside the app in production and reports to the New Relic dashboard. Some teams add a step that sends New Relic a "deployment marker", so a spike in errors can be tied to a release.
+
+### Who uses which tool
+
+| Role | Tools they mostly use |
+| --- | --- |
+| Developer | Git, Maven or npm, unit test tools, sometimes the Dockerfile |
+| QA automation engineer | Playwright or Selenium, TestNG, Allure, the test stage in Jenkins or GitHub Actions |
+| DevOps / platform engineer | Jenkins setup, Docker, Kubernetes, AWS, Terraform, New Relic alerts |
+
+What QA needs to know about the CD tools: which **staging URL** to test, how the test stage **blocks** a release, and how to read New Relic or logs when a test fails because of the environment rather than the code.
+
 ## 📚 Additional Resources
 
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
